@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?><sqlb_project><db path="project 1.1.db" readonly="0" foreign_keys="1" case_sensitive_like="0" temp_store="0" wal_autocheckpoint="1000" synchronous="2"/><attached/><window><main_tabs open="structure browser pragmas query" current="3"/></window><tab_structure><column_width id="0" width="300"/><column_width id="1" width="0"/><column_width id="2" width="100"/><column_width id="3" width="2914"/><column_width id="4" width="0"/><expanded_item id="0" parent="1"/><expanded_item id="1" parent="1"/><expanded_item id="2" parent="1"/><expanded_item id="3" parent="1"/></tab_structure><tab_browse><table title="xAPI-Edu-Data" custom_title="0" dock_id="1" table="4,13:mainxAPI-Edu-Data"/><dock_state state="000000ff00000000fd00000001000000020000042100000260fc0100000001fb000000160064006f0063006b00420072006f00770073006500310100000000000004210000012900ffffff000002690000000000000004000000040000000800000008fc00000000"/><default_encoding codec=""/><browse_table_settings><table schema="main" name="xAPI-Edu-Data" show_row_id="0" encoding="" plot_x_axis="" unlock_view_pk="_rowid_" freeze_columns="0"><sort/><column_widths><column index="1" value="55"/><column index="2" value="95"/><column index="3" value="103"/><column index="4" value="103"/><column index="5" value="63"/><column index="6" value="79"/><column index="7" value="79"/><column index="8" value="71"/><column index="9" value="71"/><column index="10" value="95"/><column index="11" value="135"/><column index="12" value="143"/><column index="13" value="87"/><column index="14" value="175"/><column index="15" value="199"/><column index="16" value="151"/><column index="17" value="47"/></column_widths><filter_values/><conditional_formats/><row_id_formats/><display_formats/><hidden_columns/><plot_y_axes/><global_filter/></table></browse_table_settings></tab_browse><tab_sql><sql name="SQL 1*">PRAGMA foreign_keys = OFF;
+
+-- 1. Drop old version if it exists
+DROP TABLE IF EXISTS RawXAPI;
+
+-- 2. Create the flat table (this is your BEFORE-normalization table)
+CREATE TABLE RawXAPI (
+    gender                   TEXT,
+    NationalITy              TEXT,
+    PlaceofBirth             TEXT,
+    StageID                  TEXT,
+    GradeID                  TEXT,
+    SectionID                TEXT,
+    Topic                    TEXT,
+    Semester                 TEXT,
+    Relation                 TEXT,
+    raisedhands              INTEGER,
+    VisITedResources         INTEGER,
+    AnnouncementsView        INTEGER,
+    Discussion               INTEGER,
+    ParentAnsweringSurvey    TEXT,
+    ParentschoolSatisfaction TEXT,
+    StudentAbsenceDays       TEXT,
+    Class                    TEXT
+);
+
+-- 3. Populate RawXAPI from the auto-imported CSV table &quot;xAPI-Edu-Data&quot;
+--    (which has columns field1...field17)
+INSERT INTO RawXAPI (
+    gender, NationalITy, PlaceofBirth, StageID, GradeID, SectionID,
+    Topic, Semester, Relation, raisedhands, VisITedResources,
+    AnnouncementsView, Discussion, ParentAnsweringSurvey,
+    ParentschoolSatisfaction, StudentAbsenceDays, Class
+)
+SELECT
+    field1, field2, field3, field4, field5, field6,
+    field7, field8, field9, field10, field11,
+    field12, field13, field14, field15, field16, field17
+FROM &quot;xAPI-Edu-Data&quot;
+WHERE field1 &lt;&gt; 'gender';  -- skip the header row that was imported as data
+
+PRAGMA foreign_keys = ON;
+SELECT COUNT(*) AS FlatRowCount FROM RawXAPI;
+SELECT * FROM RawXAPI LIMIT 10;
+PRAGMA foreign_keys = OFF;
+
+DROP TABLE IF EXISTS Engagement;
+DROP TABLE IF EXISTS Attendance;
+DROP TABLE IF EXISTS Grades;
+DROP TABLE IF EXISTS Parents;
+DROP TABLE IF EXISTS Courses;
+DROP TABLE IF EXISTS Students;
+
+PRAGMA foreign_keys = ON;
+
+-- STUDENTS
+CREATE TABLE Students (
+    StudentID    INTEGER PRIMARY KEY AUTOINCREMENT,
+    Gender       TEXT NOT NULL,
+    Nationality  TEXT NOT NULL,
+    PlaceOfBirth TEXT NOT NULL,
+    StageID      TEXT NOT NULL,
+    GradeLevel   TEXT NOT NULL,
+    SectionID    TEXT NOT NULL
+);
+
+-- COURSES
+CREATE TABLE Courses (
+    CourseID     INTEGER PRIMARY KEY AUTOINCREMENT,
+    Topic        TEXT NOT NULL,
+    Semester     TEXT NOT NULL,
+    InstructorID INTEGER
+);
+
+-- PARENTS
+CREATE TABLE Parents (
+    ParentID                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentID                INTEGER NOT NULL UNIQUE,
+    Relation                 TEXT NOT NULL,
+    ParentAnsweringSurvey    TEXT NOT NULL,
+    ParentSchoolSatisfaction TEXT NOT NULL,
+    FOREIGN KEY (StudentID) REFERENCES Students(StudentID)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- ENGAGEMENT
+CREATE TABLE Engagement (
+    EngagementID      INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentID         INTEGER NOT NULL,
+    CourseID          INTEGER NOT NULL,
+    RaisedHands       INTEGER NOT NULL,
+    VisitedResources  INTEGER NOT NULL,
+    AnnouncementsView INTEGER NOT NULL,
+    Discussion        INTEGER NOT NULL,
+    FOREIGN KEY (StudentID) REFERENCES Students(StudentID)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (CourseID) REFERENCES Courses(CourseID)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- ATTENDANCE
+CREATE TABLE Attendance (
+    AttendanceID    INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentID       INTEGER NOT NULL,
+    CourseID        INTEGER NOT NULL,
+    AbsenceCategory TEXT NOT NULL,
+    Semester        TEXT NOT NULL,
+    FOREIGN KEY (StudentID) REFERENCES Students(StudentID)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (CourseID) REFERENCES Courses(CourseID)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- GRADES
+CREATE TABLE Grades (
+    GradeRecordID INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentID     INTEGER NOT NULL,
+    CourseID      INTEGER NOT NULL,
+    FinalClass    TEXT NOT NULL,
+    NumericGPA    REAL,
+    Remarks       TEXT,
+    FOREIGN KEY (StudentID) REFERENCES Students(StudentID)
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (CourseID) REFERENCES Courses(CourseID)
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+-- STUDENTS
+INSERT INTO Students (Gender, Nationality, PlaceOfBirth, StageID, GradeLevel, SectionID)
+SELECT DISTINCT
+    gender,
+    NationalITy,
+    PlaceofBirth,
+    StageID,
+    GradeID,
+    SectionID
+FROM RawXAPI;
+
+-- COURSES
+INSERT INTO Courses (Topic, Semester)
+SELECT DISTINCT
+    Topic,
+    Semester
+FROM RawXAPI;
+
+-- PARENTS (one row per student)
+INSERT OR IGNORE INTO Parents
+    (StudentID, Relation, ParentAnsweringSurvey, ParentSchoolSatisfaction)
+SELECT
+    s.StudentID,
+    r.Relation,
+    r.ParentAnsweringSurvey,
+    r.ParentschoolSatisfaction
+FROM RawXAPI AS r
+JOIN Students AS s
+  ON r.gender       = s.Gender
+ AND r.NationalITy  = s.Nationality
+ AND r.PlaceofBirth = s.PlaceOfBirth;
+
+-- ENGAGEMENT
+INSERT INTO Engagement (StudentID, CourseID, RaisedHands, VisitedResources, AnnouncementsView, Discussion)
+SELECT
+    s.StudentID,
+    c.CourseID,
+    r.raisedhands,
+    r.VisITedResources,
+    r.AnnouncementsView,
+    r.Discussion
+FROM RawXAPI AS r
+JOIN Students AS s
+  ON r.gender       = s.Gender
+ AND r.NationalITy  = s.Nationality
+ AND r.PlaceofBirth = s.PlaceOfBirth
+ AND r.StageID      = s.StageID
+ AND r.GradeID      = s.GradeLevel
+ AND r.SectionID    = s.SectionID
+JOIN Courses AS c
+  ON r.Topic    = c.Topic
+ AND r.Semester = c.Semester;
+
+-- ATTENDANCE
+INSERT INTO Attendance (StudentID, CourseID, AbsenceCategory, Semester)
+SELECT
+    s.StudentID,
+    c.CourseID,
+    r.StudentAbsenceDays,
+    r.Semester
+FROM RawXAPI AS r
+JOIN Students AS s
+  ON r.gender       = s.Gender
+ AND r.NationalITy  = s.Nationality
+ AND r.PlaceofBirth = s.PlaceOfBirth
+ AND r.StageID      = s.StageID
+ AND r.GradeID      = s.GradeLevel
+ AND r.SectionID    = s.SectionID
+JOIN Courses AS c
+  ON r.Topic    = c.Topic
+ AND r.Semester = c.Semester;
+
+-- GRADES
+INSERT INTO Grades (StudentID, CourseID, FinalClass)
+SELECT
+    s.StudentID,
+    c.CourseID,
+    r.Class
+FROM RawXAPI AS r
+JOIN Students AS s
+  ON r.gender       = s.Gender
+ AND r.NationalITy  = s.Nationality
+ AND r.PlaceofBirth = s.PlaceOfBirth
+ AND r.StageID      = s.StageID
+ AND r.GradeID      = s.GradeLevel
+ AND r.SectionID    = s.SectionID
+JOIN Courses AS c
+  ON r.Topic    = c.Topic
+ AND r.Semester = c.Semester;
+SELECT 'Students'    AS TableName, COUNT(*) AS RowCount FROM Students
+UNION ALL
+SELECT 'Courses',    COUNT(*) FROM Courses
+UNION ALL
+SELECT 'Parents',    COUNT(*) FROM Parents
+UNION ALL
+SELECT 'Engagement', COUNT(*) FROM Engagement
+UNION ALL
+SELECT 'Attendance', COUNT(*) FROM Attendance
+UNION ALL
+SELECT 'Grades',     COUNT(*) FROM Grades
+UNION ALL
+SELECT 'RawXAPI',    COUNT(*) FROM RawXAPI;
+SELECT
+    s.StudentID,
+    c.CourseID,
+    c.Topic,
+    c.Semester,
+    g.FinalClass,
+    g.NumericGPA
+FROM Grades   AS g
+JOIN Students AS s ON g.StudentID = s.StudentID
+JOIN Courses  AS c ON g.CourseID = c.CourseID
+WHERE s.StudentID = 1      -- change to a real StudentID
+  AND c.Semester  = 'F';   -- or 'S'
+UPDATE Courses SET InstructorID = 1 WHERE Topic = 'Math';
+SELECT
+    s.StudentID,
+    s.Gender,
+    s.Nationality,
+    c.Topic,
+    a.AbsenceCategory,
+    e.RaisedHands,
+    e.VisitedResources,
+    e.Discussion
+FROM Students    AS s
+JOIN Attendance  AS a ON s.StudentID = a.StudentID
+JOIN Engagement  AS e ON s.StudentID = e.StudentID AND a.CourseID = e.CourseID
+JOIN Courses     AS c ON e.CourseID = c.CourseID
+WHERE a.AbsenceCategory = 'Above-7'
+  AND (e.RaisedHands &lt; 10 OR e.VisitedResources &lt; 20);
+SELECT
+    c.InstructorID,
+    c.Semester,
+    AVG(
+        CASE g.FinalClass
+            WHEN 'H' THEN 4.0
+            WHEN 'M' THEN 3.0
+            WHEN 'L' THEN 2.0
+        END
+    ) AS AvgGPA
+FROM Grades  AS g
+JOIN Courses AS c ON g.CourseID = c.CourseID
+WHERE c.InstructorID = 1           -- choose an instructor ID
+GROUP BY c.InstructorID, c.Semester;
+-- Use Case 6: Performance summary by stage and grade level
+SELECT
+    s.StageID,
+    s.GradeLevel,
+    SUM(CASE WHEN g.FinalClass = 'H' THEN 1 ELSE 0 END) AS HighCount,
+    SUM(CASE WHEN g.FinalClass = 'M' THEN 1 ELSE 0 END) AS MediumCount,
+    SUM(CASE WHEN g.FinalClass = 'L' THEN 1 ELSE 0 END) AS LowCount,
+    COUNT(*) AS TotalRecords
+FROM Students AS s
+JOIN Grades   AS g ON s.StudentID = g.StudentID
+GROUP BY
+    s.StageID,
+    s.GradeLevel
+ORDER BY
+    s.StageID,
+    s.GradeLevel;
+</sql><current_tab id="0"/></tab_sql></sqlb_project>
